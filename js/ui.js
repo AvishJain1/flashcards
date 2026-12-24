@@ -46,6 +46,8 @@ export function toast(message, { action, onAction, timeout = 4500 } = {}) {
   }
   // A modal dialog sits above the page, so show toasts inside it while it's open.
   ($$('dialog[open]').at(-1) || document.body).append(root);
+  // Undo always takes back the latest change, so an older Undo button must not linger.
+  if (action) $$('button', root).forEach((b) => b.parentElement.remove());
   const el = document.createElement('div');
   el.className = 'toast';
   render(el, h`<span>${message}</span>${action ? h`<button type="button">${action}</button>` : ''}`);

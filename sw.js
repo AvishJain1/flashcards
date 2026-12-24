@@ -1,6 +1,6 @@
 // Offline support: cache the whole app on install and serve it from the cache.
 // Change VERSION whenever a file changes, so installed copies pick up the update.
-const VERSION = 'cardinal-2d2dcdc9';
+const VERSION = 'cardinal-e006a66c';
 const PREFIX = 'cardinal-';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
