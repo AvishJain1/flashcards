@@ -7,6 +7,8 @@ import { readApkg } from './anki.js';
 import { schedule, fmtGap } from './fsrs.js';
 import { emptyState, migrate, makeDeck, makeNote, syncCards, faces, queue, nextCard, grade, matches, diff, parseTable, rowsToNotes, toCsv, stats } from './cards.js';
 import { SAMPLES } from './samples.js';
+import { setupTour, tourRow } from './tour.js';
+import { TOUR } from './steps.js';
 
 const first = !localStorage.getItem('cardinal.v1');
 const store = createStore({ key: 'cardinal.v1', empty: emptyState, migrate, maxUndo: 60 });
@@ -263,7 +265,7 @@ function progress() {
 
 function settingsSheet() {
   const s = S().settings;
-  const sh = sheet({ title: 'Settings', body: h`<div class="settings">
+  const sh = sheet({ title: 'Settings', body: h`<div class="settings">${tourRow}
     <div class="setting"><b>Theme</b>${segmented('theme', s.theme, [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']])}</div>
     <div class="setting"><div><b>New cards a day</b><p>Each new card means about seven reviews in its first month.</p></div><input type="number" name="newPerDay" min="0" max="500" value="${s.newPerDay}" style="width:90px"></div>
     <div class="setting"><div><b>Scheduling</b><p>FSRS is newer and needs fewer reviews. SM-2 is the classic method. Your progress carries over.</p></div>${segmented('method', s.method, [['fsrs', 'FSRS'], ['sm2', 'SM-2']])}</div>
@@ -326,4 +328,5 @@ addEventListener('popstate', () => { scrollTo(0, 0); route(); });
 addEventListener('store:save-error', () => toast("This browser is out of space, so your last change wasn't saved. Back up and remove some decks."));
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(S().settings.theme));
 route();
+setupTour(TOUR);
 registerServiceWorker();

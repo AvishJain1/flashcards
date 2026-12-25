@@ -41,6 +41,9 @@ The good flashcard apps are either paid or look like tax software. Cardinal sche
 - Six months of study at a glance
 - Light and dark themes
 
+
+New here? A guided tour starts the first time you open it, and lives in Settings after that.
+
 ## Screenshots
 
 <img src="docs/screenshots/home.png" width="420" alt="Decks">

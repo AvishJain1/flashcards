@@ -14,6 +14,7 @@ export const ICONS = {
   upload: '<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>',
   chart: '<path d="M5 20v-8M12 20V5M19 20v-6"/>',
   cards: '<rect x="4" y="7" width="13" height="13" rx="1.5"/><path d="M8 4h12v12"/>',
+  stop: '<rect x="6.5" y="6.5" width="11" height="11" fill="currentColor"/>',
   image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4 3.5 3 3-2.5 5 4"/>',
   line: '<path d="M5 19L19 5"/>',
   text: '<path d="M5 7V5h14v2M12 5v14M9.5 19h5"/>',
