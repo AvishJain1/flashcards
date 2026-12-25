@@ -179,3 +179,6 @@ h1 { font: 600 38px/1.05 var(--slab); letter-spacing: -.01em; }
   .top a.link { padding: 10px 8px; } .shell { padding-inline: 16px; } .top .brand { font-size: 28px; } h1 { font-size: 33px; }
   .answers { gap: 6px; padding-inline: 10px; } .answers button { font-size: 16px; }
 }
+
+.setting[hidden] { display: none; } .bring { margin-top: 22px; } .pics { display: flex; align-items: center; gap: 10px; margin-top: -8px; } .pics img { max-height: 90px; max-width: 160px; border-radius: 4px; border: 1px solid var(--line); } .item span .i { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; color: var(--ink-3); }
+.face > img { max-width: min(100%, 520px); max-height: 38vh; border-radius: 4px; box-shadow: 0 0 0 6px var(--surface); }

@@ -119,3 +119,12 @@ test('notes without a deck are dropped on load', () => {
   assert.equal(migrate(s).notes.length, 1);
   assert.equal(fmtGap(45 * DAY), '1.5 mo');
 });
+
+test('SM-2: 1 day, 6 days, then the ease', () => {
+  const D = 86400000; const go = (c, g) => schedule(c, g, c.due || T, 0.9, 'sm2'); let c = go(go(newCard(), 3), 3); assert.equal(c.state, 'review'); assert.equal(c.due - c.last, D); c = go(c, 3); assert.equal(c.due - c.last, 6 * D); c = go(c, 3); assert.equal(c.due - c.last, 15 * D); assert.equal(c.ef, 2.5);
+  const hard = go(c, 2); const easy = go(c, 4); assert.ok(Math.abs(hard.ef - 2.36) < 1e-9 && Math.abs(easy.ef - 2.6) < 1e-9); assert.ok(hard.due < easy.due); let bad = c; for (let i = 0; i < 9; i++) { bad = go(bad, 1); assert.equal(bad.state, 'relearn'); bad = go(bad, 3); } assert.equal(bad.ef, 1.3); assert.equal(bad.lapses, 9);
+});
+test('switching scheduler keeps going from the same gap', () => {
+  let c = { ...newCard(), state: 'review', s: 40, d: 5, last: T, due: T + 40 * 86400000, reps: 6 }; const a = schedule(c, 3, c.due, 0.9, 'sm2'); assert.equal((a.due - a.last) / 86400000, 100); const b = schedule(a, 3, a.due, 0.9, 'fsrs'); assert.ok((b.due - b.last) / 86400000 > 100); for (const g of [1, 2, 3, 4]) assert.ok(Number.isFinite(schedule(schedule(newCard(), 1, T, 0.9, 'sm2'), g, T, 0.9, 'fsrs').due));
+});
+test('pictures swap sides with the card', () => { const n = makeNote('d', 'both', '', 'cat', [], { front: 'p1' }); assert.equal(faces(n, 0).images.front, 'p1'); assert.equal(faces(n, 1).images.back, 'p1'); assert.equal(migrate({ ...emptyState(), decks: [{ id: 'd', name: 'x' }], notes: [{ ...n, images: undefined }] }).notes[0].images.front, null); });

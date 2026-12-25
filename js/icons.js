@@ -13,8 +13,11 @@ export const ICONS = {
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   upload: '<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>',
   chart: '<path d="M5 20v-8M12 20V5M19 20v-6"/>',
+  cards: '<rect x="4" y="7" width="13" height="13" rx="1.5"/><path d="M8 4h12v12"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4 17l5-4 3.5 3 3-2.5 5 4"/>',
   line: '<path d="M5 19L19 5"/>',
   text: '<path d="M5 7V5h14v2M12 5v14M9.5 19h5"/>',
   front: '<path d="M12 20V9M7 13l5-5 5 5M4 4h16"/>',
   back: '<path d="M12 4v11M7 11l5 5 5-5M4 20h16"/>',
+  group: '<path d="M8 8h5v5H8zM12 12h5v5h-5z"/><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/>',
 };

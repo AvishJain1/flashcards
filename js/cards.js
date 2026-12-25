@@ -2,20 +2,20 @@
 import { uid, toKey, addDays, todayKey, diffDays } from './dates.js';
 import { newCard, schedule, DAY } from './fsrs.js';
 
-export const emptyState = () => ({ v: 1, decks: [], notes: [], log: [], settings: { theme: 'auto', target: 0.9, newPerDay: 15, type: false } });
+export const emptyState = () => ({ v: 1, decks: [], notes: [], log: [], settings: { theme: 'auto', target: 0.9, newPerDay: 15, type: false, method: 'fsrs' } });
 
 export function migrate(s) {
   s.settings = { ...emptyState().settings, ...s.settings };
   s.decks = s.decks.filter((d) => d.id && d.name);
   const known = new Set(s.decks.map((d) => d.id));
   s.notes = s.notes.filter((n) => known.has(n.deck));
-  s.notes.forEach(syncCards);
+  for (const n of s.notes) { n.images = { front: n.images?.front || null, back: n.images?.back || null }; syncCards(n); }
   return s;
 }
 
 export const makeDeck = (name, about = '') => ({ id: uid(), name, about });
-export function makeNote(deck, type, front, back = '', tags = []) {
-  const n = { id: uid(), deck, type, front, back, tags, off: false, created: Date.now(), cards: [] };
+export function makeNote(deck, type, front, back = '', tags = [], images = {}) {
+  const n = { id: uid(), deck, type, front, back, tags, images: { front: images.front || null, back: images.back || null }, off: false, created: Date.now(), cards: [] };
   syncCards(n);
   return n;
 }
@@ -32,8 +32,8 @@ export function syncCards(n) {
 
 /** What to show for card `i`. For cloze, `front` and `back` are lists of {text, blank}. */
 export function faces(n, i) {
-  if (n.type === 'both' && i === 1) return { front: n.back, back: n.front, answer: n.front };
-  if (n.type !== 'cloze') return { front: n.front, back: n.back, answer: n.back };
+  if (n.type === 'both' && i === 1) return { front: n.back, back: n.front, answer: n.front, images: { front: n.images.back, back: n.images.front } };
+  if (n.type !== 'cloze') return { front: n.front, back: n.back, answer: n.back, images: n.images };
   const parts = [];
   let at = 0; let k = 0; let answer = '';
   for (const m of n.front.matchAll(CLOZE)) {
@@ -43,7 +43,7 @@ export function faces(n, i) {
     k += 1;
   }
   parts.push({ text: n.front.slice(at) });
-  return { parts: parts.filter((p) => p.text), extra: n.back, answer };
+  return { parts: parts.filter((p) => p.text), extra: n.back, answer, images: n.images };
 }
 
 /* ---------- Queue ---------- */
@@ -90,7 +90,7 @@ export function nextCard(s, deck, now) {
 export function grade(s, noteId, i, g, now) {
   const n = s.notes.find((x) => x.id === noteId);
   const before = n.cards[i];
-  n.cards[i] = schedule(before, g, now, s.settings.target);
+  n.cards[i] = schedule(before, g, now, s.settings.target, s.settings.method);
   s.log.push({ t: now, note: n.id, deck: n.deck, i, g, was: before.state });
   return n.cards[i];
 }

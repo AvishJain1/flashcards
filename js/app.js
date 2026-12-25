@@ -1,7 +1,9 @@
 import { $, $$, h, render, icon, toast, sheet, confirmSheet, menu, download, pickFiles, applyTheme, segmented, isTyping, registerServiceWorker } from './ui.js';
 import { createStore } from './store.js';
 import { chart } from './charts.js';
-import { todayKey, addDays, startOfWeek, streak, prettyDate, fromKey, toKey } from './dates.js';
+import { uid, todayKey, addDays, startOfWeek, streak, prettyDate, fromKey, toKey } from './dates.js';
+import { openDb } from './idb.js';
+import { readApkg } from './anki.js';
 import { schedule, fmtGap } from './fsrs.js';
 import { emptyState, migrate, makeDeck, makeNote, syncCards, faces, queue, nextCard, grade, matches, diff, parseTable, rowsToNotes, toCsv, stats } from './cards.js';
 import { SAMPLES } from './samples.js';
@@ -11,6 +13,22 @@ const store = createStore({ key: 'cardinal.v1', empty: emptyState, migrate, maxU
 if (first) store.update((s) => SAMPLES.forEach((x) => { const d = makeDeck(x.name, x.about); s.decks.push(d); s.notes.push(...rowsToNotes(x.rows, d.id, x.type)); }));
 
 const S = () => store.get();
+const db = openDb('cardinal', ['images']);
+
+/* ---------- Pictures: kept in IndexedDB, with only their names on the cards ---------- */
+const urls = new Map();
+const pic = (key) => (key ? h`<img data-pic="${key}" alt="Picture on the card">` : '');
+async function showPics(root = document) { for (const el of $$('img[data-pic]:not([src])', root)) { const k = el.dataset.pic; if (!urls.has(k)) { const b = await db.get('images', k).catch(() => null); if (b) urls.set(k, URL.createObjectURL(b)); } if (urls.has(k)) el.src = urls.get(k); else el.replaceWith('Picture missing'); } }
+/** Store a picture, made smaller if it's bigger than a card needs. */
+async function keepPic(blob) {
+  let out = blob; if (blob.type !== 'image/svg+xml') { const b = await createImageBitmap(blob); const k = Math.min(1, 1000 / Math.max(b.width, b.height)); if (k < 1 || blob.size > 300000) { const c = document.createElement('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); out = await new Promise((r) => { c.toBlob(r, blob.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.86); }); } }
+  const key = uid(); await db.put('images', key, out); return key;
+}
+const picsUsed = () => new Set(S().notes.flatMap((n) => [n.images.front, n.images.back]).filter(Boolean));
+const asDataUrl = (blob) => new Promise((r) => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+async function picsForBackup() { const out = {}; for (const k of picsUsed()) { const b = await db.get('images', k); if (b) out[k] = await asDataUrl(b); } return out; }
+// Pictures left behind by deleted cards go at the next start, once undo can no longer bring the cards back.
+db.keys('images').then((keys) => { const used = picsUsed(); keys.filter((k) => !used.has(k)).forEach((k) => db.del('images', k)); }).catch(() => {});
 const app = $('#app');
 const go = (path) => { if (location.hash !== `#/${path}`) history.pushState(null, '', `#/${path}`); route(); };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -37,7 +55,7 @@ function home() {
     return h`<article class="card deck"><h2><a href="#/deck/${d.id}" style="text-decoration:none">${d.name}</a></h2><button class="icon-btn" data-deck-menu="${d.id}" aria-label="More for ${d.name}">${icon('more')}</button>
         <p class="desc">${d.about || plural(size, 'note')}</p>
         <div class="state"><b class="${n ? 'due' : 'muted'}">${n ? `${n} due` : size ? 'Done for today' : 'Empty'}</b>${n ? h`<a class="btn small" href="#/study/${d.id}">Study</a>` : h`<button class="btn small" data-add="${d.id}">Add cards</button>`}</div></article>`;
-  })}<button class="new-deck" data-do="new-deck">New deck</button></div>`));
+  })}<button class="new-deck" data-do="new-deck">New deck</button></div><p class="muted bring">Coming from Anki? <button class="btn small" data-do="anki">Open an .apkg deck</button></p>`));
 }
 
 function deckSheet(deck) {
@@ -93,7 +111,7 @@ function deckPage(id) {
   const draw = () => {
     const q = filter.toLowerCase();
     const list = S().notes.filter((x) => x.deck === id && [x.front, x.back, ...x.tags].join(' ').toLowerCase().includes(q)).reverse(); // newest first
-    render($('#items'), list.length ? h`<div class="card list">${list.map((x) => h`<button class="item ${x.off ? 'off' : ''}" data-note="${x.id}"><span>${x.front.replace(/\{\{|\}\}/g, '')}</span><span>${x.back}</span><small>${dueText(x)}</small></button>`)}</div>` : h`<p class="muted">${q ? 'No cards match.' : 'This deck is empty. Add cards one by one, or import a list from a spreadsheet.'}</p>`);
+    render($('#items'), list.length ? h`<div class="card list">${list.map((x) => h`<button class="item ${x.off ? 'off' : ''}" data-note="${x.id}"><span>${x.images.front ? icon('image') : ''}${x.front.replace(/\{\{|\}\}/g, '') || 'Picture'}</span><span>${x.images.back ? icon('image') : ''}${x.back}</span><small>${dueText(x)}</small></button>`)}</div>` : h`<p class="muted">${q ? 'No cards match.' : 'This deck is empty. Add cards one by one, or import a list from a spreadsheet.'}</p>`);
   };
   draw();
   $('#filter').addEventListener('input', (e) => { filter = e.target.value; draw(); });
@@ -106,8 +124,8 @@ function noteSheet(deckId, note, after) {
   const sh = sheet({
     title: note ? 'Edit card' : 'Add cards',
     body: h`<form id="nf"><div>${segmented('type', type, [['basic', 'One way'], ['both', 'Both ways'], ['cloze', 'Fill the gap']])}<p class="hint" id="hint" style="margin-top:8px">${hint()}</p></div>
-      <label class="field"><span id="fl">Front</span><textarea name="front" rows="2" required>${note?.front}</textarea></label>
-      <label class="field"><span id="bl">Back</span><textarea name="back" rows="2">${note?.back}</textarea></label>
+      <label class="field"><span id="fl">Front</span><textarea name="front" rows="2">${note?.front}</textarea></label><div class="pics" data-side="front"></div>
+      <label class="field"><span id="bl">Back</span><textarea name="back" rows="2">${note?.back}</textarea></label><div class="pics" data-side="back"></div>
       <div class="two"><label class="field"><span>Tags (optional)</span><input name="tags" value="${note?.tags.join(' ')}" autocomplete="off"></label>
       <label class="field"><span>Deck</span><select name="deck">${S().decks.map((d) => h`<option value="${d.id}" ${d.id === deckId ? 'selected' : ''}>${d.name}</option>`)}</select></label></div></form>`,
     foot: note ? h`<button class="btn quiet push" type="button" data-x="off">${note.off ? 'Resume' : 'Pause'}</button><button class="btn quiet" type="button" data-x="del">Delete</button><button class="btn primary" form="nf">Save</button>` : h`<button class="btn" type="button" data-close>Done</button><button class="btn primary" form="nf">Add card</button>`,
@@ -116,8 +134,15 @@ function noteSheet(deckId, note, after) {
   const f = $('form', sh.el);
   const label = () => { $('#hint', sh.el).textContent = hint(); $('#fl', sh.el).textContent = type === 'cloze' ? 'Text' : 'Front'; $('#bl', sh.el).textContent = type === 'cloze' ? 'Extra note (optional)' : 'Back'; };
   label();
+  const images = { ...(note?.images || { front: null, back: null }) };
+  const drawPics = () => { for (const el of $$('.pics', sh.el)) { const k = images[el.dataset.side]; render(el, k ? h`${pic(k)}<button class="btn small quiet" type="button" data-pic-off="${el.dataset.side}">Remove picture</button>` : h`<button class="btn small quiet" type="button" data-pic-on="${el.dataset.side}">${icon('image')}Add a picture</button>`); } showPics(sh.el); };
+  const setPic = async (side, blob) => { try { images[side] = await keepPic(blob); drawPics(); } catch { toast("That picture couldn't be opened"); } };
+  drawPics();
+  f.addEventListener('paste', (e) => { const file = [...e.clipboardData.files].find((x) => x.type.startsWith('image/')); if (file) { e.preventDefault(); setPic(e.target.name === 'back' ? 'back' : 'front', file); } });
   f.front.focus();
-  sh.el.addEventListener('click', (e) => {
+  sh.el.addEventListener('click', async (e) => {
+    const on = e.target.closest('[data-pic-on]')?.dataset.picOn; if (on) { const [file] = await pickFiles('image/*'); if (file) setPic(on, file); return; }
+    const gone = e.target.closest('[data-pic-off]')?.dataset.picOff; if (gone) { images[gone] = null; drawPics(); return; }
     const b = e.target.closest('[data-seg]');
     if (b) { type = b.dataset.value; if (!note) lastType = type; $$('[data-seg]', sh.el).forEach((x) => x.setAttribute('aria-pressed', x === b)); label(); }
     const x = e.target.closest('[data-x]')?.dataset.x;
@@ -129,13 +154,14 @@ function noteSheet(deckId, note, after) {
     e.preventDefault();
     const front = f.front.value.trim(); const back = f.back.value.trim(); const tags = f.tags.value.split(/[\s,]+/).filter(Boolean);
     if (type === 'cloze' && !/\{\{.+?\}\}/.test(front)) { toast('Put {{double braces}} around the words to hide'); f.front.focus(); return; }
-    if (type !== 'cloze' && !back) { toast('Add the answer on the back'); f.back.focus(); return; }
+    if (!front && !images.front) { toast('Write something on the front, or add a picture'); f.front.focus(); return; }
+    if (type !== 'cloze' && !back && !images.back) { toast('Add the answer on the back'); f.back.focus(); return; }
     if (note) {
-      store.update((s) => { const n = s.notes.find((k) => k.id === note.id); Object.assign(n, { type, front, back, tags, deck: f.deck.value }); syncCards(n); });
+      store.update((s) => { const n = s.notes.find((k) => k.id === note.id); Object.assign(n, { type, front, back, tags, images: { ...images }, deck: f.deck.value }); syncCards(n); });
       sh.close();
     } else {
-      store.update((s) => s.notes.push(makeNote(f.deck.value, type, front, back, tags)));
-      f.front.value = ''; f.back.value = ''; f.front.focus();
+      store.update((s) => s.notes.push(makeNote(f.deck.value, type, front, back, tags, images)));
+      images.front = images.back = null; drawPics(); f.front.value = ''; f.back.value = ''; f.front.focus();
       toast('Card added', { timeout: 1500 });
     }
   });
@@ -158,6 +184,21 @@ function importSheet(deckId) {
   });
 }
 
+async function ankiImport() {
+  const [f] = await pickFiles('.apkg,.colpkg'); if (!f) return; let d;
+  try { d = await readApkg(await f.arrayBuffer()); if (!d.decks.length) throw new Error('empty'); } catch (err) {
+    if (err.message === 'new-format') sheet({ title: 'Export this deck again', body: h`<p>This file uses Anki's newest format. In Anki, choose Export, tick “Support older Anki versions”, and open that file here.</p>`, foot: h`<button class="btn primary" data-close>OK</button>` }); else toast(err.message === 'empty' ? 'That deck has no cards Cardinal can use' : "That isn't an Anki deck"); return;
+  }
+  const all = d.decks.flatMap((x) => x.notes); const names = [...new Set(all.flatMap((n) => [n.images.front, n.images.back]).filter((n) => n && d.media[n]))];
+  const sh = sheet({ title: 'Bring in from Anki', body: h`<p>${plural(all.length, 'note')} in ${plural(d.decks.length, 'deck')}${names.length ? `, with ${plural(names.length, 'picture')}` : ''}.</p><div class="preview">${all.slice(0, 20).map((n) => h`<div><span>${n.front.replace(/\{\{|\}\}/g, '') || 'Picture'}</span><span class="muted">${n.back}</span></div>`)}</div><p class="muted">Cards start as new. Audio and styling are left out.</p>`, foot: h`<button class="btn" data-close>Cancel</button><button class="btn primary" data-go>Bring in ${all.length}</button>` });
+  $('[data-go]', sh.el).addEventListener('click', async (e) => {
+    e.target.disabled = true; const keys = {}; const types = { png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif' }; let missed = 0;
+    for (const n of names) try { keys[n] = await keepPic(new Blob([await d.media[n]()], { type: types[n.split('.').at(-1).toLowerCase()] || 'image/jpeg' })); } catch { missed += 1; }
+    store.update((s) => { for (const x of d.decks) { const k = makeDeck(x.name, 'From Anki'); s.decks.push(k); for (const n of x.notes) { const im = { front: keys[n.images.front], back: keys[n.images.back] }; if ((n.front || im.front) && (n.type === 'cloze' || n.back || im.back)) s.notes.push(makeNote(k.id, n.type, n.front, n.back, n.tags, im)); } } }, 'Anki import');
+    sh.close(); route(); undoToast(`Brought in ${plural(all.length, 'note')}${missed ? `. ${plural(missed, 'picture')} couldn’t be read` : ''}`);
+  });
+}
+
 /* ---------- Study ---------- */
 const session = { deck: null, done: 0, again: 0, shown: false, typed: null, cur: null, history: 0 };
 function study(deck) {
@@ -177,14 +218,15 @@ function study(deck) {
   const note = S().notes.find((n) => n.id === cur.note.id);
   const card = note.cards[cur.i];
   const f = faces(note, cur.i);
-  const typing = S().settings.type && f.answer.length <= 60;
-  const front = f.parts ? h`<div>${f.parts.map((p) => (p.blank ? h`<span class="blank">${session.shown ? p.text : '[…]'}</span>` : p.text))}</div>` : h`<div>${f.front}</div>`;
+  const typing = S().settings.type && f.answer && f.answer.length <= 60;
+  const front = f.parts ? h`<div>${f.parts.map((p) => (p.blank ? h`<span class="blank">${session.shown ? p.text : '[…]'}</span>` : p.text))}</div>${pic(f.images.front)}` : h`${pic(f.images.front)}${f.front ? h`<div>${f.front}</div>` : ''}`;
   const right = session.typed != null && matches(session.typed, f.answer);
   const typedLine = session.typed ? h`<div class="small diff">${right ? h`<span class="ok">${session.typed}</span>` : diff(session.typed, f.answer).map((x) => h`<span class="${x.ok ? 'ok' : 'bad'}">${x.text}</span>`)}</div>` : '';
-  const back = session.shown ? h`${typedLine}${f.parts ? (f.extra ? h`<div class="answer small">${f.extra}</div>` : '') : h`<div class="answer"><b>${f.back}</b></div>`}` : typing ? h`<form id="tf"><input name="t" aria-label="Type the answer" placeholder="Type the answer" autocomplete="off" autocapitalize="off" spellcheck="false"></form>` : '';
+  const back = session.shown ? h`${typedLine}${f.parts ? (f.extra ? h`<div class="answer small">${f.extra}</div>` : '') : f.back ? h`<div class="answer"><b>${f.back}</b></div>` : ''}${pic(f.images.back)}` : typing ? h`<form id="tf"><input name="t" aria-label="Type the answer" placeholder="Type the answer" autocomplete="off" autocapitalize="off" spellcheck="false"></form>` : '';
   const suggested = session.typed != null ? (right ? 3 : 1) : 3;
   render(app, h`<div class="study">${top}<div class="stage"><article class="card big"><div class="deckname"><span>${S().decks.find((d) => d.id === note.deck).name}</span><span>${{ new: 'New', learn: 'Learning', relearn: 'Learning again', review: 'Review' }[card.state]}</span></div><div class="face" aria-live="polite">${front}${back}</div></article></div>
-    <div class="answers">${session.shown ? ['Again', 'Hard', 'Good', 'Easy'].map((t, i) => h`<button data-grade="${i + 1}" class="${suggested === i + 1 ? 'main' : ''}">${t}<small class="num">${fmtGap(schedule(card, i + 1, Date.now(), S().settings.target).due - Date.now())}</small></button>`) : h`<button class="main" data-st="show">Show answer</button>`}</div></div>`);
+    <div class="answers">${session.shown ? ['Again', 'Hard', 'Good', 'Easy'].map((t, i) => h`<button data-grade="${i + 1}" class="${suggested === i + 1 ? 'main' : ''}">${t}<small class="num">${fmtGap(schedule(card, i + 1, Date.now(), S().settings.target, S().settings.method).due - Date.now())}</small></button>`) : h`<button class="main" data-st="show">Show answer</button>`}</div></div>`);
+  showPics(app);
   if (typing && !session.shown) $('#tf input').focus();
 }
 const redraw = () => study(session.deck);
@@ -224,19 +266,20 @@ function settingsSheet() {
   const sh = sheet({ title: 'Settings', body: h`<div class="settings">
     <div class="setting"><b>Theme</b>${segmented('theme', s.theme, [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']])}</div>
     <div class="setting"><div><b>New cards a day</b><p>Each new card means about seven reviews in its first month.</p></div><input type="number" name="newPerDay" min="0" max="500" value="${s.newPerDay}" style="width:90px"></div>
-    <div class="setting"><div><b>How much to remember</b><p>Higher means more reviews. 90% suits most people.</p></div><select name="target">${[0.8, 0.85, 0.9, 0.93, 0.95].map((v) => h`<option value="${v}" ${v === s.target ? 'selected' : ''}>${Math.round(v * 100)}%</option>`)}</select></div>
+    <div class="setting"><div><b>Scheduling</b><p>FSRS is newer and needs fewer reviews. SM-2 is the classic method. Your progress carries over.</p></div>${segmented('method', s.method, [['fsrs', 'FSRS'], ['sm2', 'SM-2']])}</div>
+    <div class="setting" id="target" ${s.method === 'sm2' ? 'hidden' : ''}><div><b>How much to remember</b><p>Higher means more reviews. 90% suits most people.</p></div><select name="target">${[0.8, 0.85, 0.9, 0.93, 0.95].map((v) => h`<option value="${v}" ${v === s.target ? 'selected' : ''}>${Math.round(v * 100)}%</option>`)}</select></div>
     <label class="setting"><div><b>Type your answers</b><p>For short answers. Accents and capitals don't count against you.</p></div><input type="checkbox" name="type" ${s.type ? 'checked' : ''}></label>
     <div class="setting"><div><b>Backup</b><p>Cards and progress live only in this browser.</p></div><div class="row"><button class="btn small" data-x="backup">Back up</button><button class="btn small" data-x="restore">Restore</button></div></div></div>`, onClose: () => route() });
   sh.el.addEventListener('change', (e) => { const t = e.target; store.update((st) => { st.settings[t.name] = t.type === 'checkbox' ? t.checked : t.name === 'newPerDay' ? Math.max(0, Math.min(500, Math.round(+t.value) || 0)) : +t.value; }); });
   sh.el.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-seg]');
-    if (b) { store.update((st) => { st.settings.theme = b.dataset.value; }); $$('[data-seg]', sh.el).forEach((x) => x.setAttribute('aria-pressed', x === b)); applyTheme(b.dataset.value); }
+    if (b) { const k = b.dataset.seg; store.update((st) => { st.settings[k] = b.dataset.value; }); $$(`[data-seg=${k}]`, sh.el).forEach((x) => x.setAttribute('aria-pressed', x === b)); applyTheme(S().settings.theme); $('#target', sh.el).hidden = S().settings.method === 'sm2'; }
     const x = e.target.closest('[data-x]')?.dataset.x;
-    if (x === 'backup') download(`cardinal-backup-${todayKey()}.json`, JSON.stringify(S()));
+    if (x === 'backup') download(`cardinal-backup-${todayKey()}.json`, JSON.stringify({ ...S(), images: await picsForBackup() }));
     if (x === 'restore') {
       const [f] = await pickFiles('.json,application/json');
       if (!f) return;
-      try { const d = JSON.parse(await f.text()); if (!Array.isArray(d.decks) || !Array.isArray(d.notes)) throw new Error(); store.replace(d); sh.close(); go(''); undoToast('Backup restored'); } catch { toast("That file isn't a Cardinal backup"); }
+      try { const d = JSON.parse(await f.text()); if (!Array.isArray(d.decks) || !Array.isArray(d.notes)) throw new Error(); for (const [k, u] of Object.entries(d.images || {})) if (/^data:image\//.test(u)) await db.put('images', k, await (await fetch(u)).blob()); delete d.images; store.replace(d); sh.close(); go(''); undoToast('Backup restored'); } catch { toast("That file isn't a Cardinal backup"); }
     }
   });
 }
@@ -248,6 +291,7 @@ app.addEventListener('click', (e) => {
   const d = t.dataset;
   if (d.do === 'settings') settingsSheet();
   if (d.do === 'new-deck') deckSheet();
+  if (d.do === 'anki') ankiImport();
   if (d.deckMenu) deckMenu(t, d.deckMenu);
   if (d.add) noteSheet(d.add);
   if (d.note) { const n = S().notes.find((x) => x.id === d.note); noteSheet(n.deck, n); }

@@ -1,6 +1,6 @@
 // Offline support: cache the whole app on install and serve it from the cache.
 // Change VERSION whenever a file changes, so installed copies pick up the update.
-const VERSION = 'cardinal-e006a66c';
+const VERSION = 'cardinal-a257eafd';
 const PREFIX = 'cardinal-';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
@@ -12,12 +12,14 @@ const SHELL = [
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
   'icons/icon.svg',
+  'js/anki.js',
   'js/app.js',
   'js/cards.js',
   'js/charts.js',
   'js/dates.js',
   'js/fsrs.js',
   'js/icons.js',
+  'js/idb.js',
   'js/samples.js',
   'js/store.js',
   'js/ui.js',
