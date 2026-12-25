@@ -21,7 +21,7 @@ const pic = (key) => (key ? h`<img data-pic="${key}" alt="Picture on the card">`
 async function showPics(root = document) { for (const el of $$('img[data-pic]:not([src])', root)) { const k = el.dataset.pic; if (!urls.has(k)) { const b = await db.get('images', k).catch(() => null); if (b) urls.set(k, URL.createObjectURL(b)); } if (urls.has(k)) el.src = urls.get(k); else el.replaceWith('Picture missing'); } }
 /** Store a picture, made smaller if it's bigger than a card needs. */
 async function keepPic(blob) {
-  let out = blob; if (blob.type !== 'image/svg+xml') { const b = await createImageBitmap(blob); const k = Math.min(1, 1000 / Math.max(b.width, b.height)); if (k < 1 || blob.size > 300000) { const c = document.createElement('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); out = await new Promise((r) => { c.toBlob(r, blob.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.86); }); } }
+  let out = blob; if (blob.type !== 'image/svg+xml') { const b = await createImageBitmap(blob); const k = Math.min(1, 1000 / Math.max(b.width, b.height)); if (k < 1 || blob.size > 300000) { const c = document.createElement('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); out = await (await fetch(c.toDataURL(blob.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.86))).blob(); } }
   const key = uid(); await db.put('images', key, out); return key;
 }
 const picsUsed = () => new Set(S().notes.flatMap((n) => [n.images.front, n.images.back]).filter(Boolean));
